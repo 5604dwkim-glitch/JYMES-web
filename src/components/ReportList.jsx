@@ -455,6 +455,25 @@ export default function ReportList({ initialStatus = 'ALL' }) {
     }
   };
 
+  const handleApproveFromModal = async (targetReport) => {
+    if (!targetReport?.id) return;
+    try {
+      const approverName = userRole?.workerName || '관리자';
+      const approvedAt = new Date().toLocaleString('ko-KR');
+      await bulkApproveReports([targetReport.id], approverName);
+      alert('승인 완료되었습니다.');
+      setSelectedReportForModal((prev) =>
+        prev && prev.id === targetReport.id
+          ? { ...prev, status: '승인 완료', approver: approverName, approvedAt }
+          : prev
+      );
+      loadReports();
+    } catch (error) {
+      console.error('개별 승인 오류:', error);
+      alert('승인 처리 중 오류가 발생했습니다.');
+    }
+  };
+
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return alert('삭제할 일보를 선택해주세요.');
     if (confirm(`선택한 ${selectedIds.length}건을 삭제하시겠습니까?`)) {
@@ -1239,6 +1258,7 @@ export default function ReportList({ initialStatus = 'ALL' }) {
       <LegacyDetailModal 
         report={selectedReportForModal} 
         onClose={() => setSelectedReportForModal(null)} 
+        onApprove={handleApproveFromModal}
       />
     </div>
   );

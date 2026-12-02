@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getLegacyFormContext, renderReportForm, setLegacyFormContext } from './LegacyFormWrapper';
 import { DEFAULT_LEADER_ITEMS, DEFAULT_ATTENDANCE, DEFAULT_PROCESSES, DEFAULT_ITEMS } from '../../constants/masterData';
 import { buildFmbDetailHTML } from './forms/f9004/f9004Renderer.js';
 import { fetchReportDowntimePhotos, fetchMoldsSlim, fetchEquipmentsSlim, fetchEquipmentSets } from '../../services/firestore';
 import { readLocalJointMoldDefaults } from '../../utils/jointMoldDefaultsHelper';
+import { useAuth } from '../../contexts/AuthContext';
 import { useI18n } from '../../contexts/I18nContext';
 import { i18n } from '../../constants/translations';
 
@@ -281,9 +282,25 @@ export function printIsolatedReport(element, title = '공정작업일보') {
   doc.close();
 }
 
-export default function LegacyDetailModal({ report, onClose }) {
+export default function LegacyDetailModal({ report, onClose, onApprove }) {
   const modalBodyRef = useRef(null);
+  const { userRole } = useAuth();
   const { lang, td } = useI18n();
+  const [approving, setApproving] = useState(false);
+
+  const isAdmin = userRole?.role === 'admin';
+  const isApproved = report?.status === '승인 완료';
+
+  const handleApproveClick = async () => {
+    if (!report || typeof onApprove !== 'function' || approving || isApproved) return;
+    if (!window.confirm(td('이 작업일보를 승인하시겠습니까?'))) return;
+    setApproving(true);
+    try {
+      await onApprove(report);
+    } finally {
+      setApproving(false);
+    }
+  };
 
   useEffect(() => {
     if (!report || !modalBodyRef.current) return;
@@ -926,13 +943,24 @@ export default function LegacyDetailModal({ report, onClose }) {
         <div className="modal-body" ref={modalBodyRef} style={{ overflowY: 'auto', flex: 1 }}>
           {/* Dynamic Content rendered via useEffect */}
         </div>
-        <div className="modal-footer" style={{ flexShrink: 0 }}>
+        <div className="modal-footer" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <button className="btn btn-secondary" onClick={() => {
             const printSheet = modalBodyRef.current.querySelector('.print-report-sheet');
             printIsolatedReport(printSheet, td('공정작업일보'));
           }}>
             <span>🖨️</span> {td('인쇄 / PDF 출력')}
           </button>
+          {isAdmin && typeof onApprove === 'function' && (
+            <button
+              className="btn btn-success"
+              disabled={isApproved || approving}
+              onClick={handleApproveClick}
+              style={isApproved ? { opacity: 0.65, cursor: 'default' } : undefined}
+            >
+              <span>{approving ? '⏳' : '✅'}</span>{' '}
+              {isApproved ? td('승인 완료') : approving ? td('승인 중...') : td('승인')}
+            </button>
+          )}
           <button className="btn btn-primary" onClick={onClose}>{td('닫기')}</button>
         </div>
       </div>
