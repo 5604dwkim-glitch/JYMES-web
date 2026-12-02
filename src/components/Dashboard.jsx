@@ -54,6 +54,48 @@ ChartJS.register(
   Filler
 );
 
+const AUTO_REFRESH_STORAGE_KEY = 'jymes_dashboard_auto_refresh';
+const REFRESH_SLOTS_STORAGE_KEY = 'jymes_dashboard_refresh_slots_v1';
+
+export const SCHEDULED_REFRESH_SLOTS = [
+  { id: '08:40', label: '오전 08:40', shortLabel: '08:40', hour: 8, minute: 40 },
+  { id: '13:30', label: '정오 13:30', shortLabel: '13:30', hour: 13, minute: 30 },
+  { id: '19:30', label: '오후 07:30', shortLabel: '19:30', hour: 19, minute: 30 }
+];
+
+function getTodayYmd(date = new Date()) {
+  return date.toLocaleDateString('sv-SE');
+}
+
+function getSlotTimestampForDate(date, slot) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    slot.hour,
+    slot.minute,
+    0,
+    0
+  ).getTime();
+}
+
+function loadInitialScheduledSlots() {
+  const defaults = { '08:40': true, '13:30': true, '19:30': true };
+  try {
+    const raw = localStorage.getItem(REFRESH_SLOTS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      '08:40': parsed['08:40'] !== false,
+      '13:30': parsed['13:30'] !== false,
+      '19:30': parsed['19:30'] !== false
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export default function Dashboard() {
   const { userRole } = useAuth();
   const { t } = useI18n();
@@ -73,23 +115,35 @@ export default function Dashboard() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState(null);
+  const [currentDateStr, setCurrentDateStr] = useState(() => getTodayYmd());
+  const [completedSlotsToday, setCompletedSlotsToday] = useState([]);
   const loadSeqRef = useRef(0);
   const hasLoadedRef = useRef(false);
+  const currentDateStrRef = useRef(currentDateStr);
+  const lastFullRefreshAtRef = useRef(0);
+  const triggeredSlotKeysRef = useRef(new Set());
 
   // 🔄 자동 갱신 ON/OFF 상태 (기본값 ON, localStorage 보관)
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(() => {
     try {
-      return localStorage.getItem('jymes_dashboard_auto_refresh') !== 'false';
+      return localStorage.getItem(AUTO_REFRESH_STORAGE_KEY) !== 'false';
     } catch {
       return true;
     }
   });
+  const autoRefreshEnabledRef = useRef(autoRefreshEnabled);
+  autoRefreshEnabledRef.current = autoRefreshEnabled;
+
+  // ⏰ 지정 시각 전체 갱신 체크 상태 (08:40 / 13:30 / 19:30, 기본 모두 ON)
+  const [scheduledSlots, setScheduledSlots] = useState(loadInitialScheduledSlots);
+  const scheduledSlotsRef = useRef(scheduledSlots);
+  scheduledSlotsRef.current = scheduledSlots;
 
   const toggleAutoRefresh = useCallback(() => {
     setAutoRefreshEnabled((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('jymes_dashboard_auto_refresh', String(next));
+        localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(next));
       } catch {
         // ignore
       }
@@ -97,15 +151,37 @@ export default function Dashboard() {
     });
   }, []);
 
-  // 📡 실시간 스마트 이벤트 감지 리스너 (daily_stats/{today}):
+  const toggleScheduledSlot = useCallback((slotId) => {
+    setScheduledSlots((prev) => {
+      const nextChecked = !prev[slotId];
+      const next = { ...prev, [slotId]: nextChecked };
+      try {
+        localStorage.setItem(REFRESH_SLOTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      // 이미 지난 시각을 나중에 다시 체크한 경우 오늘 중복/지연 실행 방지 (해당 1분 이내는 허용)
+      if (nextChecked) {
+        const slot = SCHEDULED_REFRESH_SLOTS.find((s) => s.id === slotId);
+        if (slot) {
+          const now = new Date();
+          const slotMs = getSlotTimestampForDate(now, slot);
+          if (now.getTime() > slotMs + 60 * 1000) {
+            triggeredSlotKeysRef.current.add(`${getTodayYmd(now)}_${slotId}`);
+          }
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // 📡 실시간 스마트 이벤트 감지 리스너 (daily_stats/{currentDateStr}):
   // 작업자가 일보를 등록·수정·삭제할 때 applyStatsUpdate가 daily_stats/{today} 문서를 갱신하므로,
-  // 3분마다 전체 컬렉션을 폴링할 필요 없이 당일 문서 1건의 변경만 실시간 즉시 화면에 반영 (읽기 비용 99.9% 절감).
-  // 갱신 OFF 스위치를 끄면 즉시 unsubscribe되어 Firestore 읽기가 완전 0이 됨.
+  // 당일 문서 1건의 변경만 실시간 즉시 화면에 반영하고 자정이 지나면 currentDateStr 변경에 따라 자동으로 다음 날 문서로 전환됩니다.
   useEffect(() => {
     if (userRole?.role !== 'admin' || !autoRefreshEnabled) return undefined;
 
-    const todayStr = new Date().toLocaleDateString('sv-SE');
-    const unsubscribe = subscribeDailyStatsDate(todayStr, (updatedDoc) => {
+    const unsubscribe = subscribeDailyStatsDate(currentDateStr, (updatedDoc) => {
       setDashboardData((prev) => {
         const list = Array.isArray(prev.dailyStats) ? prev.dailyStats : [];
         if (updatedDoc?._deleted) {
@@ -129,7 +205,7 @@ export default function Dashboard() {
         unsubscribe();
       }
     };
-  }, [userRole?.role, autoRefreshEnabled]);
+  }, [userRole?.role, autoRefreshEnabled, currentDateStr]);
 
   const loadData = useCallback(async (forceRefresh = false) => {
     const seq = ++loadSeqRef.current;
@@ -155,6 +231,7 @@ export default function Dashboard() {
     } else {
       setIsRefreshing(true);
     }
+    lastFullRefreshAtRef.current = Date.now();
     if (forceRefresh) {
       invalidateMoldsCache();
       invalidateEquipmentsCache();
@@ -196,9 +273,74 @@ export default function Dashboard() {
     });
   }, [userRole]);
 
+  const loadDataRef = useRef(loadData);
+  loadDataRef.current = loadData;
+
   useEffect(() => {
     loadData(false);
   }, [loadData]);
+
+  // ⏰ 자정 날짜 변경 자동 감지 + 지정 시각(08:40 / 13:30 / 19:30) 전체 자동 갱신
+  // - 일반 화면과 모니터 전체화면 모두에서 동작하며, 백그라운드 탭에서는 일시 대기 후 복귀 시 미실행 슬롯을 즉시 보완 갱신합니다.
+  useEffect(() => {
+    if (userRole?.role !== 'admin') return undefined;
+
+    const checkMidnightAndSchedule = () => {
+      const now = new Date();
+      const todayStr = getTodayYmd(now);
+
+      // 1) 자정 넘김 감지: 실시간 감시 날짜를 새 날짜로 전환하고 당일 전체 데이터 재조회
+      if (todayStr !== currentDateStrRef.current) {
+        currentDateStrRef.current = todayStr;
+        setCurrentDateStr(todayStr);
+        triggeredSlotKeysRef.current.clear();
+        setCompletedSlotsToday([]);
+        if (autoRefreshEnabledRef.current && document.visibilityState !== 'hidden') {
+          loadDataRef.current?.(true);
+        }
+        return;
+      }
+
+      // 2) 자동 갱신 ON + 체크된 지정 시각 도달 시 전체 컬렉션(설비·금형·변동점·비가동·FMB·통계) 갱신
+      if (!autoRefreshEnabledRef.current) return;
+      if (document.visibilityState === 'hidden') return;
+      if (lastFullRefreshAtRef.current <= 0) return;
+
+      const nowMs = now.getTime();
+      const dueSlots = SCHEDULED_REFRESH_SLOTS.filter((slot) => {
+        if (!scheduledSlotsRef.current?.[slot.id]) return false;
+        const slotKey = `${todayStr}_${slot.id}`;
+        if (triggeredSlotKeysRef.current.has(slotKey)) return false;
+        const slotMs = getSlotTimestampForDate(now, slot);
+        return nowMs >= slotMs && lastFullRefreshAtRef.current < slotMs;
+      });
+
+      if (dueSlots.length > 0) {
+        dueSlots.forEach((slot) => {
+          triggeredSlotKeysRef.current.add(`${todayStr}_${slot.id}`);
+        });
+        setCompletedSlotsToday((prev) => {
+          const nextSet = new Set(prev);
+          dueSlots.forEach((slot) => nextSet.add(slot.id));
+          return [...nextSet];
+        });
+        loadDataRef.current?.(true);
+      }
+    };
+
+    const timer = setInterval(checkMidnightAndSchedule, 10 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkMidnightAndSchedule();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [userRole?.role]);
 
   useEffect(() => {
     if (!loading && location.state?.focusChain) {
@@ -233,6 +375,9 @@ export default function Dashboard() {
       expandChain={Boolean(location.state?.expandChain)}
       autoRefreshEnabled={autoRefreshEnabled}
       onToggleAutoRefresh={toggleAutoRefresh}
+      scheduledSlots={scheduledSlots}
+      onToggleScheduledSlot={toggleScheduledSlot}
+      completedSlotsToday={completedSlotsToday}
     />
   );
 }
@@ -334,85 +479,181 @@ function CircleGauge({ pct, size = 62, color = '#3b82f6', trackColor = '#e2e8f0'
   );
 }
 
-// ── 자동 갱신 ON / OFF 슬라이더 스위치 컴포넌트 ───────────
-function AutoRefreshSwitch({ enabled, onToggle, isMonitorFullscreen }) {
+// ── 자동 갱신 ON / OFF 스위치 + 지정 시각(08:40 / 13:30 / 19:30) 체크 바 ──
+function AutoRefreshSwitch({
+  enabled,
+  onToggle,
+  scheduledSlots,
+  onToggleScheduledSlot,
+  completedSlotsToday = [],
+  isMonitorFullscreen
+}) {
+  const activeSlotLabels = SCHEDULED_REFRESH_SLOTS
+    .filter((s) => scheduledSlots?.[s.id])
+    .map((s) => s.label);
+
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onToggle?.();
-        }
-      }}
-      title={
-        enabled
-          ? '자동 갱신 ON (실시간 스마트 감지 활성화됨 - 클릭 시 갱신 OFF 전환)'
-          : '자동 갱신 OFF (실시간 감지 정지됨 - 클릭 시 갱신 ON 전환)'
-      }
       style={{
         display: 'inline-flex',
         alignItems: 'center',
         gap: isMonitorFullscreen ? '6px' : '8px',
-        padding: isMonitorFullscreen ? '4px 10px' : '7px 13px',
+        padding: isMonitorFullscreen ? '3px 8px' : '5px 10px',
         borderRadius: '8px',
         background: enabled ? '#f0fdf4' : '#f8fafc',
         border: `1.5px solid ${enabled ? '#86efac' : '#cbd5e1'}`,
-        cursor: 'pointer',
         userSelect: 'none',
+        flexWrap: 'wrap',
         transition: 'all 0.15s ease'
       }}
     >
-      <span
-        style={{
-          fontSize: isMonitorFullscreen ? '11.5px' : '12.5px',
-          fontWeight: 700,
-          color: enabled ? '#166534' : '#64748b'
-        }}
-      >
-        자동 갱신
-      </span>
-      {/* 슬라이더 스위치 */}
       <div
+        role="button"
+        tabIndex={0}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggle?.();
+          }
+        }}
+        title={
+          enabled
+            ? `자동 갱신 ON (실시간 감지${activeSlotLabels.length > 0 ? ` + 예약 ${activeSlotLabels.join(', ')}` : ''} - 클릭 시 OFF)`
+            : '자동 갱신 OFF (실시간 감지 및 예약 갱신 정지 - 클릭 시 ON)'
+        }
         style={{
-          width: isMonitorFullscreen ? '30px' : '34px',
-          height: isMonitorFullscreen ? '17px' : '19px',
-          borderRadius: '999px',
-          background: enabled ? '#10b981' : '#cbd5e1',
-          position: 'relative',
-          transition: 'background-color 0.2s ease',
-          display: 'flex',
+          display: 'inline-flex',
           alignItems: 'center',
-          padding: '2px',
-          boxSizing: 'border-box'
+          gap: isMonitorFullscreen ? '5px' : '7px',
+          cursor: 'pointer'
         }}
       >
+        <span
+          style={{
+            fontSize: isMonitorFullscreen ? '11.5px' : '12.5px',
+            fontWeight: 700,
+            color: enabled ? '#166534' : '#64748b',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          자동 갱신
+        </span>
+        {/* 슬라이더 스위치 */}
         <div
           style={{
-            width: isMonitorFullscreen ? '13px' : '15px',
-            height: isMonitorFullscreen ? '13px' : '15px',
-            borderRadius: '50%',
-            background: '#ffffff',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
-            transform: enabled
-              ? `translateX(${isMonitorFullscreen ? '13px' : '15px'})`
-              : 'translateX(0)',
-            transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
+            width: isMonitorFullscreen ? '30px' : '34px',
+            height: isMonitorFullscreen ? '17px' : '19px',
+            borderRadius: '999px',
+            background: enabled ? '#10b981' : '#cbd5e1',
+            position: 'relative',
+            transition: 'background-color 0.2s ease',
+            display: 'flex',
+            alignItems: 'center',
+            padding: '2px',
+            boxSizing: 'border-box',
+            flexShrink: 0
           }}
-        />
+        >
+          <div
+            style={{
+              width: isMonitorFullscreen ? '13px' : '15px',
+              height: isMonitorFullscreen ? '13px' : '15px',
+              borderRadius: '50%',
+              background: '#ffffff',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
+              transform: enabled
+                ? `translateX(${isMonitorFullscreen ? '13px' : '15px'})`
+                : 'translateX(0)',
+              transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
+            }}
+          />
+        </div>
+        <span
+          style={{
+            fontSize: isMonitorFullscreen ? '11px' : '12px',
+            fontWeight: 800,
+            color: enabled ? '#059669' : '#94a3b8',
+            minWidth: '24px'
+          }}
+        >
+          {enabled ? 'ON' : 'OFF'}
+        </span>
       </div>
+
+      {/* 구분선 */}
       <span
+        aria-hidden="true"
         style={{
-          fontSize: isMonitorFullscreen ? '11px' : '12px',
-          fontWeight: 800,
-          color: enabled ? '#059669' : '#94a3b8',
-          minWidth: '24px'
+          width: '1px',
+          height: isMonitorFullscreen ? '14px' : '16px',
+          background: enabled ? '#bbf7d0' : '#cbd5e1',
+          flexShrink: 0
+        }}
+      />
+
+      {/* 지정 시각 체크박스 (오전 08:40 / 정오 13:30 / 오후 07:30) */}
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: isMonitorFullscreen ? '4px' : '5px',
+          flexWrap: 'wrap'
         }}
       >
-        {enabled ? 'ON' : 'OFF'}
-      </span>
+        {SCHEDULED_REFRESH_SLOTS.map((slot) => {
+          const checked = Boolean(scheduledSlots?.[slot.id]);
+          const isActive = enabled && checked;
+          const isDoneToday = completedSlotsToday.includes(slot.id);
+          return (
+            <label
+              key={slot.id}
+              title={
+                enabled
+                  ? `${slot.label} 전체 자동 업데이트 ${checked ? '활성화' : '해제'}${isDoneToday ? ' (오늘 완료)' : ''}`
+                  : `${slot.label} 예약 시각 (자동 갱신 ON 시 동작)`
+              }
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                padding: isMonitorFullscreen ? '1px 6px' : '2px 7px',
+                borderRadius: '6px',
+                border: `1px solid ${isActive ? '#86efac' : '#cbd5e1'}`,
+                background: isActive ? '#dcfce7' : '#ffffff',
+                color: isActive ? '#166534' : '#64748b',
+                fontSize: isMonitorFullscreen ? '10.5px' : '11.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                opacity: enabled ? 1 : 0.72,
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => onToggleScheduledSlot?.(slot.id)}
+                style={{
+                  margin: 0,
+                  width: isMonitorFullscreen ? '11px' : '12px',
+                  height: isMonitorFullscreen ? '11px' : '12px',
+                  accentColor: '#059669',
+                  cursor: 'pointer'
+                }}
+              />
+              <span>{isMonitorFullscreen ? slot.shortLabel : slot.label}</span>
+              {isDoneToday && (
+                <span
+                  aria-label="오늘 갱신 완료"
+                  style={{ fontSize: '10px', color: '#059669', fontWeight: 900 }}
+                >
+                  ✓
+                </span>
+              )}
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -426,15 +667,16 @@ function AdminDashboard({
   isRefreshing,
   expandChain,
   autoRefreshEnabled = true,
-  onToggleAutoRefresh
+  onToggleAutoRefresh,
+  scheduledSlots,
+  onToggleScheduledSlot,
+  completedSlotsToday = []
 }) {
   const { isMobileDedicatedActive, setForcePcView } = useMobileViewport();
   const [isMonitorFullscreen, setIsMonitorFullscreen] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [liveClock, setLiveClock] = useState(() => new Date().toLocaleTimeString('ko-KR', { hour12: false }));
   const hadNativeFsRef = useRef(false);
-  const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh;
 
   const enterMonitorFullscreen = useCallback(async () => {
     setIsMonitorFullscreen(true);
@@ -484,16 +726,6 @@ function AdminDashboard({
       setLiveClock(new Date().toLocaleTimeString('ko-KR', { hour12: false }));
     }, 1000);
 
-    // 모니터 전체화면 상시 표시 시: 실시간 리스너가 daily_stats 변경을 즉시 감지하므로,
-    // 전체 컬렉션 갱신은 30분 보조 주기로 대폭 완화하여 Firestore 과다 읽기를 방지합니다.
-    // 사용자가 갱신 OFF로 설정했을 때는 타이머를 동작시키지 않습니다.
-    let autoRefreshTimer = null;
-    if (autoRefreshEnabled) {
-      autoRefreshTimer = setInterval(() => {
-        onRefreshRef.current?.();
-      }, 30 * 60 * 1000);
-    }
-
     let wakeLockSentinel = null;
     if (typeof navigator !== 'undefined' && navigator.wakeLock?.request) {
       navigator.wakeLock.request('screen').then((s) => {
@@ -530,14 +762,13 @@ function AdminDashboard({
     return () => {
       document.body.style.overflow = prevOverflow;
       clearInterval(clockTimer);
-      if (autoRefreshTimer) clearInterval(autoRefreshTimer);
       document.removeEventListener('fullscreenchange', onFsChange);
       window.removeEventListener('keydown', onKeyDown);
       if (wakeLockSentinel && typeof wakeLockSentinel.release === 'function') {
         wakeLockSentinel.release().catch(() => {});
       }
     };
-  }, [isMonitorFullscreen, autoRefreshEnabled]);
+  }, [isMonitorFullscreen]);
 
   useEffect(() => {
     return () => {
@@ -669,8 +900,17 @@ function AdminDashboard({
   }]), []);
 
   const lastRefStr = lastRefreshed
-    ? lastRefreshed.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+    ? lastRefreshed.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : '—';
+
+  const activeSlotShortList = SCHEDULED_REFRESH_SLOTS
+    .filter((s) => scheduledSlots?.[s.id])
+    .map((s) => s.shortLabel);
+  const autoRefreshBadgeText = autoRefreshEnabled
+    ? activeSlotShortList.length > 0
+      ? `🟢 실시간 + 예약(${activeSlotShortList.join('·')})`
+      : '🟢 실시간 감지 (예약 미선택)'
+    : '⚪ 갱신 정지 (수동 모드)';
 
   const linkBtnStyle = {
     background: 'none',
@@ -704,6 +944,10 @@ function AdminDashboard({
           isRefreshing={isRefreshing}
           autoRefreshEnabled={autoRefreshEnabled}
           onToggleAutoRefresh={onToggleAutoRefresh}
+          scheduledSlots={scheduledSlots}
+          onToggleScheduledSlot={onToggleScheduledSlot}
+          completedSlotsToday={completedSlotsToday}
+          scheduleSlotDefs={SCHEDULED_REFRESH_SLOTS}
           onRefresh={onRefresh}
           onSwitchToPc={() => setForcePcView(true)}
           navigate={navigate}
@@ -835,25 +1079,25 @@ function AdminDashboard({
           </h1>
           <div style={{ fontSize: '12px', color: '#64748b', marginTop: isMonitorFullscreen ? 0 : '4px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span>기준일: {kpi.targetDateLabel} &nbsp;|&nbsp; 마지막 갱신: {lastRefStr}</span>
-            {isMonitorFullscreen && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '2px 9px',
-                  borderRadius: '999px',
-                  background: autoRefreshEnabled ? '#ecfdf5' : '#f8fafc',
-                  border: `1px solid ${autoRefreshEnabled ? '#6ee7b7' : '#cbd5e1'}`,
-                  color: autoRefreshEnabled ? '#047857' : '#64748b',
-                  fontSize: '11px',
-                  fontWeight: 800
-                }}
-              >
-                <span>{autoRefreshEnabled ? '🟢 상시 모니터링 (실시간 감지)' : '⚪ 갱신 정지 (수동 모드)'}</span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '2px 9px',
+                borderRadius: '999px',
+                background: autoRefreshEnabled ? '#ecfdf5' : '#f8fafc',
+                border: `1px solid ${autoRefreshEnabled ? '#6ee7b7' : '#cbd5e1'}`,
+                color: autoRefreshEnabled ? '#047857' : '#64748b',
+                fontSize: '11px',
+                fontWeight: 800
+              }}
+            >
+              <span>{autoRefreshBadgeText}</span>
+              {isMonitorFullscreen && (
                 <span translate="no" style={{ fontFamily: 'monospace', fontWeight: 900 }}>{liveClock}</span>
-              </span>
-            )}
+              )}
+            </span>
           </div>
         </div>
 
@@ -861,6 +1105,9 @@ function AdminDashboard({
           <AutoRefreshSwitch
             enabled={autoRefreshEnabled}
             onToggle={onToggleAutoRefresh}
+            scheduledSlots={scheduledSlots}
+            onToggleScheduledSlot={onToggleScheduledSlot}
+            completedSlotsToday={completedSlotsToday}
             isMonitorFullscreen={isMonitorFullscreen}
           />
 

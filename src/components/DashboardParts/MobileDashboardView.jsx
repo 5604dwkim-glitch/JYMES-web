@@ -64,6 +64,10 @@ export default function MobileDashboardView({
   isRefreshing,
   autoRefreshEnabled,
   onToggleAutoRefresh,
+  scheduledSlots = {},
+  onToggleScheduledSlot,
+  completedSlotsToday = [],
+  scheduleSlotDefs = [],
   onRefresh,
   onSwitchToPc,
   navigate
@@ -362,6 +366,52 @@ export default function MobileDashboardView({
             </button>
           </div>
         </div>
+        {Array.isArray(scheduleSlotDefs) && scheduleSlotDefs.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              marginTop: '6px',
+              flexWrap: 'wrap'
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>예약갱신:</span>
+            {scheduleSlotDefs.map((slot) => {
+              const checked = Boolean(scheduledSlots?.[slot.id]);
+              const isActive = autoRefreshEnabled && checked;
+              const isDoneToday = completedSlotsToday.includes(slot.id);
+              return (
+                <label
+                  key={slot.id}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    padding: '2px 6px',
+                    borderRadius: '6px',
+                    border: `1px solid ${isActive ? '#86efac' : '#cbd5e1'}`,
+                    background: isActive ? '#dcfce7' : '#ffffff',
+                    color: isActive ? '#166534' : '#64748b',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    opacity: autoRefreshEnabled ? 1 : 0.72
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onToggleScheduledSlot?.(slot.id)}
+                    style={{ margin: 0, width: '11px', height: '11px', accentColor: '#059669' }}
+                  />
+                  <span>{slot.label}</span>
+                  {isDoneToday && <span style={{ color: '#059669', fontWeight: 900 }}>✓</span>}
+                </label>
+              );
+            })}
+          </div>
+        )}
 
         <nav className="mdb-nav-switch" aria-label="현황분석 화면 전환">
           <button
