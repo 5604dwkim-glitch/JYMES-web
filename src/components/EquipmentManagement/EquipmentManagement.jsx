@@ -39,6 +39,8 @@ import CalibrationInstrumentListView, {
   computeNextCalibrationIsoDate
 } from './CalibrationInstrumentListView';
 import CalibrationInstrumentCardModal from './CalibrationInstrumentCardModal';
+import MobileJointEquipmentView from './MobileJointEquipmentView';
+import { useMobileViewport } from '../../hooks/useMobileViewport';
 
 const FILTER_COLUMNS = [
   { key: 'location', label: '위치' },
@@ -65,8 +67,10 @@ export default function EquipmentManagement() {
   const { category: categoryParam } = useParams();
   const routeLocation = useLocation();
   const routeNavigate = useNavigate();
+  const { isMobileDedicatedActive, setForcePcView } = useMobileViewport();
 
   const activeCategory = VALID_CATEGORY_IDS.has(categoryParam) ? categoryParam : 'joint';
+  const isJointMobileActive = activeCategory === 'joint' && isMobileDedicatedActive;
   const [activeTab, setActiveTab] = useState('list');
   const [equipments, setEquipments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -628,8 +632,96 @@ export default function EquipmentManagement() {
     ? currentCategoryMeta.equipAddBtnLabel || currentCategoryMeta.addBtnLabel
     : currentCategoryMeta.addBtnLabel;
 
+  const handleOpenRepairWithContext = (eq, tpmContext = null) => {
+    if (tpmContext?.date) {
+      const compactDate = String(tpmContext.date).replace(/-/g, '');
+      const autoSyncKey = `tpm_${eq.id}_${compactDate}`;
+      const hist = Array.isArray(eq.history) ? eq.history : [];
+      const existingIndex = hist.findIndex(
+        (r) =>
+          r?.autoSyncKey === autoSyncKey ||
+          (r?.date === tpmContext.date && String(r?.issue || '').startsWith('[TPM'))
+      );
+
+      if (existingIndex >= 0) {
+        setRepairInitialContext({
+          existingIndex,
+          autoSyncKey,
+          initialData: hist[existingIndex].repairDetails || {
+            equipmentName: eq.name || '',
+            equipmentCode: eq.code || '',
+            requestDate: tpmContext.date,
+            requestContent: hist[existingIndex].issue || '',
+            actionContent: hist[existingIndex].action || ''
+          }
+        });
+      } else {
+        const issueLabels = Array.isArray(tpmContext.issues)
+          ? tpmContext.issues.map((it) => it.label).join(', ')
+          : '';
+        const joined = issueLabels;
+        const inferredType =
+          joined.includes('온조기') || joined.includes('온도')
+            ? '온조기'
+            : joined.includes('오일') || joined.includes('누유')
+              ? '상단누유'
+              : '작동이상';
+        setRepairInitialContext({
+          existingIndex: -1,
+          autoSyncKey,
+          initialData: {
+            equipmentName: eq.name || '',
+            equipmentCode: eq.code || '',
+            department: '㈜조영산업',
+            requestDate: tpmContext.date,
+            requestType: inferredType,
+            pic: tpmContext.workerName || '',
+            remarks: `TPM 일지 자동연동${tpmContext.setName ? ` (${tpmContext.setName})` : ''}`,
+            requestContent: issueLabels ? `[TPM 일지 이상] ${issueLabels}` : ''
+          }
+        });
+      }
+    } else {
+      setRepairInitialContext(null);
+    }
+    setSelectedEquipment(eq);
+    setShowRepairModal(true);
+  };
+
   return (
-    <div className="card" style={{ height: 'calc(100vh - 120px)', display: 'flex', flexDirection: 'column' }}>
+    <div
+      className={isJointMobileActive ? undefined : 'card'}
+      style={{
+        height: isJointMobileActive ? undefined : 'calc(100vh - 120px)',
+        display: 'flex',
+        flexDirection: 'column'
+      }}
+    >
+      {isJointMobileActive ? (
+        <MobileJointEquipmentView
+          activeTab={effectiveTab}
+          onChangeTab={(nextTab) => setActiveTab(nextTab)}
+          equipments={displayedEquipments}
+          loading={loading}
+          onRefresh={() => fetchEquipments()}
+          onRefreshSilent={() => fetchEquipments(true)}
+          onSwitchToPc={() => setForcePcView(true)}
+          onOpenCreate={() => openModal()}
+          onOpenEdit={(eq) => openModal(eq)}
+          onOpenHistory={(eq) => {
+            setSelectedEquipment(eq);
+            setShowHistoryModal(true);
+          }}
+          onOpenRepair={(eq, tpmContext = null) => handleOpenRepairWithContext(eq, tpmContext)}
+          onOpenTpmLog={(eq, year, month) => {
+            setSelectedEquipment(eq);
+            setTpmModalPeriod(year && month ? { year, month } : null);
+            setShowTpmLogModal(true);
+          }}
+          onDelete={(id) => handleDelete(id)}
+        />
+      ) : (
+        <>
       <div className="card-header" style={{ borderBottom: '1px solid #cbd5e1', paddingBottom: '0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: '16px', marginBottom: '-1px' }}>
           <button style={tabStyle(effectiveTab === 'list')} onClick={() => setActiveTab('list')}>
@@ -1092,64 +1184,12 @@ export default function EquipmentManagement() {
               setTpmModalPeriod(year && month ? { year, month } : null);
               setShowTpmLogModal(true);
             }}
-            onOpenRepairRequest={(eq, tpmContext = null) => {
-              if (tpmContext?.date) {
-                const compactDate = String(tpmContext.date).replace(/-/g, '');
-                const autoSyncKey = `tpm_${eq.id}_${compactDate}`;
-                const hist = Array.isArray(eq.history) ? eq.history : [];
-                const existingIndex = hist.findIndex(
-                  (r) =>
-                    r?.autoSyncKey === autoSyncKey ||
-                    (r?.date === tpmContext.date && String(r?.issue || '').startsWith('[TPM'))
-                );
-
-                if (existingIndex >= 0) {
-                  setRepairInitialContext({
-                    existingIndex,
-                    autoSyncKey,
-                    initialData: hist[existingIndex].repairDetails || {
-                      equipmentName: eq.name || '',
-                      equipmentCode: eq.code || '',
-                      requestDate: tpmContext.date,
-                      requestContent: hist[existingIndex].issue || '',
-                      actionContent: hist[existingIndex].action || ''
-                    }
-                  });
-                } else {
-                  const issueLabels = Array.isArray(tpmContext.issues)
-                    ? tpmContext.issues.map((it) => it.label).join(', ')
-                    : '';
-                  const joined = issueLabels;
-                  const inferredType =
-                    joined.includes('온조기') || joined.includes('온도')
-                      ? '온조기'
-                      : joined.includes('오일') || joined.includes('누유')
-                        ? '상단누유'
-                        : '작동이상';
-                  setRepairInitialContext({
-                    existingIndex: -1,
-                    autoSyncKey,
-                    initialData: {
-                      equipmentName: eq.name || '',
-                      equipmentCode: eq.code || '',
-                      department: '㈜조영산업',
-                      requestDate: tpmContext.date,
-                      requestType: inferredType,
-                      pic: tpmContext.workerName || '',
-                      remarks: `TPM 일지 자동연동${tpmContext.setName ? ` (${tpmContext.setName})` : ''}`,
-                      requestContent: issueLabels ? `[TPM 일지 이상] ${issueLabels}` : ''
-                    }
-                  });
-                }
-              } else {
-                setRepairInitialContext(null);
-              }
-              setSelectedEquipment(eq);
-              setShowRepairModal(true);
-            }}
+            onOpenRepairRequest={handleOpenRepairWithContext}
           />
         )}
       </div>
+        </>
+      )}
 
       {showHistoryModal &&
         selectedEquipment &&
