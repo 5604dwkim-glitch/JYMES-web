@@ -20,7 +20,7 @@ import { Bar, Doughnut } from 'react-chartjs-2';
 import { MANUFACTURERS, CAR_MODEL_PARTS } from '../../constants/masterData';
 import {
   PROC_OPTIONS,
-  formatYmd,
+  findDataDateBounds,
   shiftDays,
   buildTrendAnalysis,
   buildParetoAnalysis,
@@ -62,22 +62,25 @@ export default function ProcessDefectAnalysis({
 }) {
   const navigate = useNavigate();
 
-  // 가장 최근 가동일 기준 기본 30일 범위 산정
-  const dateBounds = useMemo(() => {
-    const dates = dailyStats.map((d) => d?.date).filter(Boolean).sort();
-    const today = formatYmd(new Date());
-    const maxDate = dates[dates.length - 1] || today;
-    const minDate = dates[0] || shiftDays(maxDate, -29);
-    return { minDate, maxDate, defaultStart: shiftDays(maxDate, -29) };
-  }, [dailyStats]);
+  // 가장 최근 가동일 기준 기본 30일 범위 및 전체 자료 존재 경계 산정
+  const dateBounds = useMemo(() => findDataDateBounds(dailyStats), [dailyStats]);
 
   const [startDate, setStartDate] = useState(() => dateBounds.defaultStart);
   const [endDate, setEndDate] = useState(() => dateBounds.maxDate);
   const userTouchedDateRef = useRef(false);
+  const customDateRangeRef = useRef(false);
+  const autoExpandedMonthlyRef = useRef(false);
+  const prevDailyRangeRef = useRef(null);
   const syncedInitialBoundsRef = useRef(dailyStats.length > 0);
   const [compareMode, setCompareMode] = useState('prevMonth'); // prevMonth | prevSpan | none
   const [groupMode, setGroupMode] = useState('daily'); // daily | monthly
+  const groupModeRef = useRef('daily');
+  const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const [subTab, setSubTab] = useState(initialSubTab || 'trend'); // trend | pareto | equip | share
+
+  useEffect(() => {
+    groupModeRef.current = groupMode;
+  }, [groupMode]);
 
   useEffect(() => {
     if (!syncedInitialBoundsRef.current && dailyStats.length > 0) {
@@ -149,31 +152,81 @@ export default function ProcessDefectAnalysis({
     setFilterProc('ALL');
   };
 
+  const expandToAllActiveMonths = async () => {
+    if (!hasFullHistory && typeof onNeedFullHistory === 'function') {
+      setLoadingFullHistory(true);
+      try {
+        const fullStats = await onNeedFullHistory();
+        if (groupModeRef.current !== 'monthly' || customDateRangeRef.current) return;
+        const bounds = findDataDateBounds(fullStats || []);
+        setStartDate(bounds.firstMonthStart);
+        setEndDate(bounds.maxDate);
+      } finally {
+        setLoadingFullHistory(false);
+      }
+    } else {
+      setStartDate(dateBounds.firstMonthStart);
+      setEndDate(dateBounds.maxDate);
+    }
+  };
+
+  const handleSwitchGroupMode = async (nextMode) => {
+    if (nextMode === groupMode) return;
+    groupModeRef.current = nextMode;
+    setGroupMode(nextMode);
+    if (nextMode === 'monthly') {
+      userTouchedDateRef.current = true;
+      if (!customDateRangeRef.current) {
+        prevDailyRangeRef.current = { startDate, endDate };
+        autoExpandedMonthlyRef.current = true;
+        await expandToAllActiveMonths();
+      } else if (!hasFullHistory && startDate && startDate < dateBounds.minDate && typeof onNeedFullHistory === 'function') {
+        setLoadingFullHistory(true);
+        try {
+          await onNeedFullHistory();
+        } finally {
+          setLoadingFullHistory(false);
+        }
+      }
+    } else if (autoExpandedMonthlyRef.current && !customDateRangeRef.current) {
+      autoExpandedMonthlyRef.current = false;
+      const restore = prevDailyRangeRef.current || { startDate: dateBounds.defaultStart, endDate: dateBounds.maxDate };
+      setStartDate(restore.startDate);
+      setEndDate(restore.endDate);
+    }
+  };
+
   const applyQuickRange = async (type) => {
     userTouchedDateRef.current = true;
+    customDateRangeRef.current = false;
     const anchor = dateBounds.maxDate;
     if (type === '7d') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(shiftDays(anchor, -6));
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === '30d') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(shiftDays(anchor, -29));
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === 'month') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(`${anchor.slice(0, 7)}-01`);
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === 'all') {
+      if (groupMode !== 'monthly') {
+        prevDailyRangeRef.current = { startDate, endDate };
+      }
+      autoExpandedMonthlyRef.current = true;
+      groupModeRef.current = 'monthly';
       setEndDate(anchor);
       setGroupMode('monthly');
-      if (!hasFullHistory && typeof onNeedFullHistory === 'function') {
-        const fullStats = await onNeedFullHistory();
-        const allDates = (fullStats || []).map((d) => d?.date).filter(Boolean).sort();
-        setStartDate(allDates[0] || dateBounds.minDate);
-      } else {
-        setStartDate(dateBounds.minDate);
-      }
+      await expandToAllActiveMonths();
     }
   };
 
@@ -592,6 +645,8 @@ export default function ProcessDefectAnalysis({
             onChange={(e) => {
               const nextVal = e.target.value;
               userTouchedDateRef.current = true;
+              customDateRangeRef.current = true;
+              autoExpandedMonthlyRef.current = false;
               setStartDate(nextVal);
               if (!hasFullHistory && nextVal && nextVal < dateBounds.minDate && typeof onNeedFullHistory === 'function') {
                 onNeedFullHistory();
@@ -605,6 +660,8 @@ export default function ProcessDefectAnalysis({
             value={endDate}
             onChange={(e) => {
               userTouchedDateRef.current = true;
+              customDateRangeRef.current = true;
+              autoExpandedMonthlyRef.current = false;
               setEndDate(e.target.value);
             }}
             style={{ ...selectStyle, padding: '5px 8px' }}
@@ -613,7 +670,7 @@ export default function ProcessDefectAnalysis({
             <button type="button" style={quickRangeBtnStyle(startDate === shiftDays(dateBounds.maxDate, -6) && endDate === dateBounds.maxDate)} onClick={() => applyQuickRange('7d')}>7일</button>
             <button type="button" style={quickRangeBtnStyle(startDate === shiftDays(dateBounds.maxDate, -29) && endDate === dateBounds.maxDate)} onClick={() => applyQuickRange('30d')}>30일</button>
             <button type="button" style={quickRangeBtnStyle(startDate === `${dateBounds.maxDate.slice(0, 7)}-01` && endDate === dateBounds.maxDate)} onClick={() => applyQuickRange('month')}>이번달</button>
-            <button type="button" style={quickRangeBtnStyle(startDate === dateBounds.minDate && endDate === dateBounds.maxDate && groupMode === 'monthly')} onClick={() => applyQuickRange('all')}>전체</button>
+            <button type="button" style={quickRangeBtnStyle(startDate <= dateBounds.minDate && endDate === dateBounds.maxDate && groupMode === 'monthly')} onClick={() => applyQuickRange('all')}>전체</button>
           </div>
         </div>
 
@@ -729,7 +786,7 @@ export default function ProcessDefectAnalysis({
           <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', borderRadius: '6px', padding: '3px' }}>
             <button
               type="button"
-              onClick={() => setGroupMode('daily')}
+              onClick={() => handleSwitchGroupMode('daily')}
               style={{
                 padding: '5px 12px',
                 fontSize: '12px',
@@ -745,7 +802,7 @@ export default function ProcessDefectAnalysis({
             </button>
             <button
               type="button"
-              onClick={() => setGroupMode('monthly')}
+              onClick={() => handleSwitchGroupMode('monthly')}
               style={{
                 padding: '5px 12px',
                 fontSize: '12px',
@@ -774,8 +831,18 @@ export default function ProcessDefectAnalysis({
                 📊 {groupMode === 'monthly' ? '월별' : '일별'} 생산 · 불량률 추이
                 {trendData.compRange ? ` (${trendData.compRange.label} 비교)` : ''}
               </h3>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '3px' }}>{filterSummaryNote}</div>
+              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '3px' }}>
+                {filterSummaryNote}
+                {groupMode === 'monthly' && trendData.labels.length > 0
+                  ? ` · ${trendData.labels[0]} ~ ${trendData.labels[trendData.labels.length - 1]} (${trendData.labels.length}개월 집계)`
+                  : ''}
+              </div>
             </div>
+            {loadingFullHistory && (
+              <span style={{ fontSize: '12px', fontWeight: 700, color: '#2563eb', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '14px', padding: '4px 10px' }}>
+                전체 기간 월별 자료 불러오는 중...
+              </span>
+            )}
           </div>
 
           {/* 기간 요약 KPI 4개 */}

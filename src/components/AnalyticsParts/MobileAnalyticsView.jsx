@@ -22,6 +22,7 @@ import { db } from '../../firebase';
 import { MANUFACTURERS, CAR_MODEL_PARTS } from '../../constants/masterData';
 import {
   PROC_OPTIONS,
+  findDataDateBounds,
   formatYmd,
   shiftDays,
   buildTrendAnalysis,
@@ -141,24 +142,27 @@ export default function MobileAnalyticsView({
   const tabRefs = useRef({});
 
   // 기간·필터 상태
-  const dateBounds = useMemo(() => {
-    const dates = dailyStats.map((d) => d?.date).filter(Boolean).sort();
-    const today = formatYmd(new Date());
-    const maxDate = dates[dates.length - 1] || today;
-    const minDate = dates[0] || shiftDays(maxDate, -29);
-    return { minDate, maxDate, defaultStart: shiftDays(maxDate, -29) };
-  }, [dailyStats]);
+  const dateBounds = useMemo(() => findDataDateBounds(dailyStats), [dailyStats]);
 
   const [startDate, setStartDate] = useState(() => dateBounds.defaultStart);
   const [endDate, setEndDate] = useState(() => dateBounds.maxDate);
   const userTouchedDateRef = useRef(false);
+  const customDateRangeRef = useRef(false);
+  const autoExpandedMonthlyRef = useRef(false);
+  const prevDailyRangeRef = useRef(null);
   const syncedInitialRef = useRef(dailyStats.length > 0);
   const [compareMode, setCompareMode] = useState('prevMonth');
   const [groupMode, setGroupMode] = useState('daily');
+  const groupModeRef = useRef('daily');
+  const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const [filterMfg, setFilterMfg] = useState('ALL');
   const [filterCar, setFilterCar] = useState('ALL');
   const [filterPart, setFilterPart] = useState('ALL');
   const [filterProc, setFilterProc] = useState('ALL');
+
+  useEffect(() => {
+    groupModeRef.current = groupMode;
+  }, [groupMode]);
 
   // 스텔란티스 월 상태
   const availableMonths = useMemo(() => {
@@ -314,31 +318,81 @@ export default function MobileAnalyticsView({
     setFilterProc('ALL');
   };
 
+  const expandToAllActiveMonths = async () => {
+    if (!hasFullHistory && typeof onNeedFullHistory === 'function') {
+      setLoadingFullHistory(true);
+      try {
+        const fullStats = await onNeedFullHistory();
+        if (groupModeRef.current !== 'monthly' || customDateRangeRef.current) return;
+        const bounds = findDataDateBounds(fullStats || []);
+        setStartDate(bounds.firstMonthStart);
+        setEndDate(bounds.maxDate);
+      } finally {
+        setLoadingFullHistory(false);
+      }
+    } else {
+      setStartDate(dateBounds.firstMonthStart);
+      setEndDate(dateBounds.maxDate);
+    }
+  };
+
+  const handleSwitchGroupMode = async (nextMode) => {
+    if (nextMode === groupMode) return;
+    groupModeRef.current = nextMode;
+    setGroupMode(nextMode);
+    if (nextMode === 'monthly') {
+      userTouchedDateRef.current = true;
+      if (!customDateRangeRef.current) {
+        prevDailyRangeRef.current = { startDate, endDate };
+        autoExpandedMonthlyRef.current = true;
+        await expandToAllActiveMonths();
+      } else if (!hasFullHistory && startDate && startDate < dateBounds.minDate && typeof onNeedFullHistory === 'function') {
+        setLoadingFullHistory(true);
+        try {
+          await onNeedFullHistory();
+        } finally {
+          setLoadingFullHistory(false);
+        }
+      }
+    } else if (autoExpandedMonthlyRef.current && !customDateRangeRef.current) {
+      autoExpandedMonthlyRef.current = false;
+      const restore = prevDailyRangeRef.current || { startDate: dateBounds.defaultStart, endDate: dateBounds.maxDate };
+      setStartDate(restore.startDate);
+      setEndDate(restore.endDate);
+    }
+  };
+
   const applyQuickRange = async (type) => {
     userTouchedDateRef.current = true;
+    customDateRangeRef.current = false;
     const anchor = dateBounds.maxDate;
     if (type === '7d') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(shiftDays(anchor, -6));
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === '30d') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(shiftDays(anchor, -29));
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === 'month') {
+      autoExpandedMonthlyRef.current = false;
+      groupModeRef.current = 'daily';
       setStartDate(`${anchor.slice(0, 7)}-01`);
       setEndDate(anchor);
       setGroupMode('daily');
     } else if (type === 'all') {
+      if (groupMode !== 'monthly') {
+        prevDailyRangeRef.current = { startDate, endDate };
+      }
+      autoExpandedMonthlyRef.current = true;
+      groupModeRef.current = 'monthly';
       setEndDate(anchor);
       setGroupMode('monthly');
-      if (!hasFullHistory && typeof onNeedFullHistory === 'function') {
-        const fullStats = await onNeedFullHistory();
-        const allDates = (fullStats || []).map((d) => d?.date).filter(Boolean).sort();
-        setStartDate(allDates[0] || dateBounds.minDate);
-      } else {
-        setStartDate(dateBounds.minDate);
-      }
+      await expandToAllActiveMonths();
     }
   };
 
@@ -346,7 +400,7 @@ export default function MobileAnalyticsView({
     if (startDate === shiftDays(dateBounds.maxDate, -6) && endDate === dateBounds.maxDate) return '최근 7일';
     if (startDate === shiftDays(dateBounds.maxDate, -29) && endDate === dateBounds.maxDate) return '최근 30일';
     if (startDate === `${dateBounds.maxDate.slice(0, 7)}-01` && endDate === dateBounds.maxDate) return '이번달';
-    if (groupMode === 'monthly' && startDate === dateBounds.minDate) return '전체(월별)';
+    if (groupMode === 'monthly' && startDate <= dateBounds.minDate) return '전체(월별)';
     return `${startDate.slice(5)}~${endDate.slice(5)}`;
   }, [startDate, endDate, dateBounds.maxDate, dateBounds.minDate, groupMode]);
 
@@ -849,6 +903,8 @@ export default function MobileAnalyticsView({
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     userTouchedDateRef.current = true;
+                    customDateRangeRef.current = true;
+                    autoExpandedMonthlyRef.current = false;
                     setStartDate(nextVal);
                     if (!hasFullHistory && nextVal && nextVal < dateBounds.minDate && typeof onNeedFullHistory === 'function') {
                       onNeedFullHistory();
@@ -863,6 +919,8 @@ export default function MobileAnalyticsView({
                   aria-label="종료 날짜"
                   onChange={(e) => {
                     userTouchedDateRef.current = true;
+                    customDateRangeRef.current = true;
+                    autoExpandedMonthlyRef.current = false;
                     setEndDate(e.target.value);
                   }}
                   className="form-control"
@@ -980,13 +1038,20 @@ export default function MobileAnalyticsView({
 
           <section className="man-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '6px' }}>
-              <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>
-                📊 {groupMode === 'monthly' ? '월별' : '일별'} 생산 · 불량률
-              </h3>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>
+                  📊 {groupMode === 'monthly' ? '월별' : '일별'} 생산 · 불량률
+                </h3>
+                {loadingFullHistory && (
+                  <div style={{ fontSize: '10.5px', color: '#2563eb', fontWeight: 700, marginTop: '2px' }}>
+                    전체 기간 월별 자료 불러오는 중...
+                  </div>
+                )}
+              </div>
               <div style={{ display: 'flex', gap: '3px', background: '#f1f5f9', padding: '2px', borderRadius: '7px' }}>
                 <button
                   type="button"
-                  onClick={() => setGroupMode('daily')}
+                  onClick={() => handleSwitchGroupMode('daily')}
                   style={{
                     padding: '4px 9px',
                     fontSize: '11.5px',
@@ -1002,7 +1067,7 @@ export default function MobileAnalyticsView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setGroupMode('monthly')}
+                  onClick={() => handleSwitchGroupMode('monthly')}
                   style={{
                     padding: '4px 9px',
                     fontSize: '11.5px',

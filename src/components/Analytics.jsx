@@ -61,10 +61,21 @@ export default function Analytics() {
 
   // 공정 및 불량 분석 탭 진입·호버 시에만 recent daily_stats 로드
   const ensureChartsDataLoaded = useCallback(() => {
-    if (loadedFlagsRef.current.charts) return Promise.resolve();
+    if (loadedFlagsRef.current.charts || loadedFlagsRef.current.fullHistory) return Promise.resolve();
     loadedFlagsRef.current.charts = true;
-    return patchPayload('dailyStats', fetchRecentDailyStats(90, false));
-  }, [patchPayload]);
+    return fetchRecentDailyStats(90, false)
+      .then((val) => {
+        // 그사이 전체 기간 로드가 시작·완료된 경우 최근 90일 결과로 덮어쓰지 않음
+        if (mountedRef.current && !loadedFlagsRef.current.fullHistory) {
+          setAnalysisPayload((prev) => ({ ...prev, dailyStats: val || [] }));
+        }
+        return val || [];
+      })
+      .catch((e) => {
+        console.error('Failed to load analytics dailyStats:', e);
+        return [];
+      });
+  }, []);
 
   // 주간 스텔란티스 실적 탭 진입(또는 마우스 호버) 시에만 반장·클립머신 경량 일보 로드
   const ensureStellantisReportsLoaded = useCallback(() => {

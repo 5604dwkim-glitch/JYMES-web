@@ -202,6 +202,38 @@ export function shiftMonthsClamped(ymd, deltaMonths) {
   return formatYmd(target);
 }
 
+/**
+ * YYYY-MM 문자열을 deltaMonths 만큼 이동 (월별 전월 동기 매칭용)
+ */
+export function shiftMonthKey(ym, deltaMonths) {
+  const [y, m] = String(ym || '').split('-').map(Number);
+  if (!y || !m) return ym;
+  const target = new Date(y, m - 1 + deltaMonths, 1);
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * daily_stats 목록에서 일부라도 자료(생산·불량·일보)가 입력된 날짜 경계 산출
+ */
+export function findDataDateBounds(dailyStats = []) {
+  const activeDates = dailyStats
+    .filter((d) => d?.date && (
+      Number(d.totalActualQty || 0) > 0 ||
+      Number(d.totalDefectQty || 0) > 0 ||
+      Number(d.totalReports || 0) > 0
+    ))
+    .map((d) => d.date)
+    .sort();
+  const allDates = activeDates.length > 0
+    ? activeDates
+    : dailyStats.map((d) => d?.date).filter(Boolean).sort();
+  const today = formatYmd(new Date());
+  const maxDate = allDates[allDates.length - 1] || today;
+  const minDate = allDates[0] || shiftDays(maxDate, -29);
+  const firstMonthStart = `${minDate.slice(0, 7)}-01`;
+  return { minDate, firstMonthStart, maxDate, defaultStart: shiftDays(maxDate, -29) };
+}
+
 export function computeComparisonRange(startDate, endDate, compareMode) {
   if (!startDate || !endDate || compareMode === 'none') return null;
   if (compareMode === 'prevMonth') {
@@ -449,7 +481,11 @@ export function buildTrendAnalysis({
     }
   });
 
-  const labels = Object.keys(groups).sort();
+  const allGroupKeys = Object.keys(groups).sort();
+  // 월별 보기에서는 선택한 필터 기준 일부라도 생산·불량 자료가 입력된 달만 집계 대상에 포함
+  const labels = groupMode === 'monthly'
+    ? allGroupKeys.filter((k) => groups[k].actual > 0 || groups[k].defect > 0)
+    : allGroupKeys;
   const actuals = labels.map((l) => groups[l].actual);
   const targets = labels.map((l) => groups[l].target);
   const defects = labels.map((l) => groups[l].defect);
@@ -473,8 +509,14 @@ export function buildTrendAnalysis({
   });
 
   const compKeys = Object.keys(compGroups).sort();
-  // 비교 선은 인덱스 기준 매칭 (가동일 순서 대조)
-  const compActualSeries = labels.map((_, idx) => (idx < compKeys.length ? compGroups[compKeys[idx]].actual : null));
+  // 월별 전월 동기 비교는 각 월의 정확히 1개월 전 월키로 대조하고, 일별/이전기간은 가동일 순서로 대조
+  const compActualSeries = (groupMode === 'monthly' && compareMode === 'prevMonth')
+    ? labels.map((ym) => {
+        const prevYm = shiftMonthKey(ym, -1);
+        const prev = compGroups[prevYm];
+        return prev && (prev.actual > 0 || prev.defect > 0) ? prev.actual : null;
+      })
+    : labels.map((_, idx) => (idx < compKeys.length ? compGroups[compKeys[idx]].actual : null));
 
   const curAttainPct = curTargetSum > 0 ? +((curActualSum / curTargetSum) * 100).toFixed(1) : null;
   const compAttainPct = compTargetSum > 0 ? +((compActualSum / compTargetSum) * 100).toFixed(1) : null;
