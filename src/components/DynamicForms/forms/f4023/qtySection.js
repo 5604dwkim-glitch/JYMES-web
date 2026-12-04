@@ -4,7 +4,7 @@
  *
  * - 구분(Division): LH / RH 2열 구성 (`FL`, `FR`)
  * - 생산량(Q,TY): 계획(기본 300) / 실적
- * - 압출소재불량(Extrusion Badness): 스코치(Scortch), 외면흠 (Scratch), 후로킹 (Flock,g), 오염(Contamination)
+ * - 압출소재불량(Extrusion Badness): 스코치(Scortch), 외면흠 (Scratch), 오염(Contamination)
  * - 조인트 불량 (Poor joint): 떨어짐(Dropped), 양부족(lack of quantity), 단차(a step difference),
  *   기포(Air bubbles), 씹힘(Chewing), 찌꺼기(worthless), 기타(etc)
  * - 후가공 불량 (Bad post-processing): 사상불량(trimming N.G), 오염(Pollution), 기타(etc)
@@ -25,7 +25,6 @@ export const F4023_DEFECT_GROUPS = [
     items: [
       { key: 'ext_scorch', label: '스코치(Scortch)' },
       { key: 'ext_scratch', label: '외면흠 (Scratch)' },
-      { key: 'ext_flock', label: '후로킹 (Flock,g)' },
       { key: 'ext_contam', label: '오염<br>(Contamination)' }
     ]
   },

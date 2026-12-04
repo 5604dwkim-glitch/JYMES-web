@@ -309,6 +309,23 @@ export function extractDefectBreakdown(r) {
       addDefect('[후가공] 기타',            r.qtyTable[`f4023_def_post_etc_${col}`]);
     });
 
+    // #4024 (기아 LQ2a HOOD SIDE 검사포장) — #4023과 동일: 압출소재불량 3종 + 조인트불량 7종 + 후가공불량 3종
+    ['FL', 'FR'].forEach(col => {
+      addDefect('[검사/압출] 스코치',       r.qtyTable[`f4024_def_ext_scorch_${col}`]);
+      addDefect('[검사/압출] 외면흠',       r.qtyTable[`f4024_def_ext_scratch_${col}`]);
+      addDefect('[검사/압출] 오염',         r.qtyTable[`f4024_def_ext_contam_${col}`]);
+      addDefect('[검사/조인트] 떨어짐',     r.qtyTable[`f4024_def_joint_drop_${col}`]);
+      addDefect('[검사/조인트] 양부족',     r.qtyTable[`f4024_def_joint_lack_${col}`]);
+      addDefect('[검사/조인트] 단차',       r.qtyTable[`f4024_def_joint_step_${col}`]);
+      addDefect('[검사/조인트] 기포',       r.qtyTable[`f4024_def_joint_bubble_${col}`]);
+      addDefect('[검사/조인트] 씹힘',       r.qtyTable[`f4024_def_joint_chew_${col}`]);
+      addDefect('[검사/조인트] 찌꺼기',     r.qtyTable[`f4024_def_joint_scrap_${col}`]);
+      addDefect('[검사/조인트] 기타',       r.qtyTable[`f4024_def_joint_etc_${col}`]);
+      addDefect('[검사/후가공] 사상불량',   r.qtyTable[`f4024_def_post_trim_${col}`]);
+      addDefect('[검사/후가공] 오염',       r.qtyTable[`f4024_def_post_poll_${col}`]);
+      addDefect('[검사/후가공] 기타',       r.qtyTable[`f4024_def_post_etc_${col}`]);
+    });
+
     // #1051 (JG1 FRUNK 소재준비 — 타공 단면 / 무타공 단면)
     ['perf', 'nonperf'].forEach(col => {
       addDefect('[검사/압출] 스코치',     r.qtyTable[`f1051_def_ext_scorch_${col}`]);
