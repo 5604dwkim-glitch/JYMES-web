@@ -6,6 +6,8 @@ import { renderF1052QtySection } from '../forms/f1052/qtySection';
 import { renderF1054QtySection } from '../forms/f1054/qtySection';
 import { renderF4003QtySection } from '../forms/f4003/qtySection';
 import { renderF4004QtySection } from '../forms/f4004/qtySection';
+import { renderF4022QtySection } from '../forms/f4022/qtySection';
+import { renderF4023QtySection } from '../forms/f4023/qtySection';
 import { renderF5001QtySection } from '../forms/f5001/qtySection';
 import { renderF5002QtySection } from '../forms/f5002/qtySection';
 import { renderF5003QtySection } from '../forms/f5003/qtySection';
@@ -37,7 +39,7 @@ export function renderQtySection(ctx) {
 
     const curProc = processValue ? processValue.value : '';
     const rawFormCode = getCurrentFormCode();
-    const formCode = (rawFormCode === 1051 || rawFormCode === 1052 || rawFormCode === 1054) ? rawFormCode : resolveFormCodeSource(rawFormCode);
+    const formCode = (rawFormCode === 1051 || rawFormCode === 1052 || rawFormCode === 1054 || rawFormCode === 4022 || rawFormCode === 4023) ? rawFormCode : resolveFormCodeSource(rawFormCode);
 
   function calcDtCrewSummary() {
     if (!qtySection || !isDtCrewClip()) return;
@@ -1097,6 +1099,12 @@ export function renderQtySection(ctx) {
         break;
       case 4003:
         renderF4003QtySection(qtySection, ctx);
+        break;
+      case 4022:
+        renderF4022QtySection(qtySection, ctx);
+        break;
+      case 4023:
+        renderF4023QtySection(qtySection, ctx);
         break;
       case 4004:
         renderF4004QtySection(qtySection, ctx);

@@ -278,6 +278,37 @@ export function extractDefectBreakdown(r) {
       addDefect('[검사/후가공] 기타',        r.qtyTable[`f4004_def_etc_${col}`]);
     });
 
+    // #4022 (기아 LQ2a HOOD SIDE 조인트) — 공정간불량 9종 (스코치 포함)
+    ['lh', 'rh'].forEach(col => {
+      addDefect('[조인트] 떨어짐',     r.qtyTable[`f4022_def_split_${col}`]);
+      addDefect('[조인트] 밀림',       r.qtyTable[`f4022_def_push_${col}`]);
+      addDefect('[조인트] 미성형',     r.qtyTable[`f4022_def_lack_${col}`]);
+      addDefect('[조인트] 오버',       r.qtyTable[`f4022_def_over_${col}`]);
+      addDefect('[조인트] 기포',       r.qtyTable[`f4022_def_bubble_${col}`]);
+      addDefect('[조인트] 스크랩',     r.qtyTable[`f4022_def_scrap_${col}`]);
+      addDefect('[조인트] 인서트불량', r.qtyTable[`f4022_def_insert_${col}`]);
+      addDefect('[조인트] 스코치',     r.qtyTable[`f4022_def_scorch_${col}`]);
+      addDefect('[조인트] 기타',       r.qtyTable[`f4022_def_oth_${col}`]);
+    });
+
+    // #4023 (기아 LQ2a HOOD SIDE 후가공) — 압출소재불량 4종 + 조인트불량 7종 + 후가공불량 3종
+    ['FL', 'FR'].forEach(col => {
+      addDefect('[후가공/압출] 스코치',     r.qtyTable[`f4023_def_ext_scorch_${col}`]);
+      addDefect('[후가공/압출] 외면흠',     r.qtyTable[`f4023_def_ext_scratch_${col}`]);
+      addDefect('[후가공/압출] 후로킹불량', r.qtyTable[`f4023_def_ext_flock_${col}`]);
+      addDefect('[후가공/압출] 오염',       r.qtyTable[`f4023_def_ext_contam_${col}`]);
+      addDefect('[후가공/조인트] 떨어짐',   r.qtyTable[`f4023_def_joint_drop_${col}`]);
+      addDefect('[후가공/조인트] 양부족',   r.qtyTable[`f4023_def_joint_lack_${col}`]);
+      addDefect('[후가공/조인트] 단차',     r.qtyTable[`f4023_def_joint_step_${col}`]);
+      addDefect('[후가공/조인트] 기포',     r.qtyTable[`f4023_def_joint_bubble_${col}`]);
+      addDefect('[후가공/조인트] 씹힘',     r.qtyTable[`f4023_def_joint_chew_${col}`]);
+      addDefect('[후가공/조인트] 찌꺼기',   r.qtyTable[`f4023_def_joint_scrap_${col}`]);
+      addDefect('[후가공/조인트] 기타',     r.qtyTable[`f4023_def_joint_etc_${col}`]);
+      addDefect('[후가공] 사상불량',        r.qtyTable[`f4023_def_post_trim_${col}`]);
+      addDefect('[후가공] 오염',            r.qtyTable[`f4023_def_post_poll_${col}`]);
+      addDefect('[후가공] 기타',            r.qtyTable[`f4023_def_post_etc_${col}`]);
+    });
+
     // #1051 (JG1 FRUNK 소재준비 — 타공 단면 / 무타공 단면)
     ['perf', 'nonperf'].forEach(col => {
       addDefect('[검사/압출] 스코치',     r.qtyTable[`f1051_def_ext_scorch_${col}`]);

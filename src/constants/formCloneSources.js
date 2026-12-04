@@ -18,9 +18,8 @@ export const FORM_CLONE_SOURCE = {
   1052: 4012, // JG1_FRUNK_조인트
   1054: 4014, // JG1_FRUNK_검사포장
 
-  // 기아 LQ2a - HOOD SIDE : 기아 OV1K - PTG 복사본
+  // 기아 LQ2a - HOOD SIDE : 기아 OV1K - PTG 복사본 (#4022 조인트는 forms/f4022/* 전 섹션 독립 완료)
   4021: 4001, // LQ2a_HOOD SIDE_소재준비
-  4022: 4002, // LQ2a_HOOD SIDE_조인트
   4023: 4003, // LQ2a_HOOD SIDE_후가공
   4024: 4004  // LQ2a_HOOD SIDE_검사포장
 };
