@@ -330,7 +330,15 @@ function renderStandardMobileForm(container, existingData, loggedInWorkerName) {
         </div>
         </div>
 
-        <textarea id="notesInput" class="form-control" style="margin-top: 8px;" placeholder="작업 특이사항 입력" data-i18n-placeholder="notes_placeholder">${existingData ? existingData.notes : ''}</textarea>
+        <textarea id="notesInput" class="form-control" style="margin-top: 8px;" placeholder="작업 특이사항 입력" data-i18n-placeholder="notes_placeholder">${existingData ? String(existingData.notes ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;') : ''}</textarea>
+      </div>
+
+      <!-- 작업 특이사항 단독 카드: 비가동 카드가 숨겨진 양식에서 #notesInput 을 이곳(제일 아래)으로 옮겨 노출 (sections/notesOnlyCard.js) -->
+      <div id="notesOnlyCard" class="card" data-notes-only-card="1" style="display: none;">
+        <label style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 4px; display: block;">
+          📝 <span class="sec-num"></span> 작업 특이사항
+        </label>
+        <div id="notesOnlyHost"></div>
       </div>
 
       <!-- 화면 하단 고정 여백 (고정 버튼 바에 가려지지 않도록) -->
@@ -747,7 +755,7 @@ function setupStandardMobileEvents(container, existingData, defaultMakerName, de
       </div>
     `}).join('');
 
-    const elsToToggle = ['#formCodeBadgeContainer', '#jointTpmGateContainer', '#section4Card', '#section5DynamicContainer', '#qtySection', '#downtimeCard', '#notesInput'];
+    const elsToToggle = ['#formCodeBadgeContainer', '#jointTpmGateContainer', '#section4Card', '#section5DynamicContainer', '#qtySection', '#downtimeCard', '#notesInput', '#notesOnlyCard'];
     const commonContainerIds = ['#leaderFormContainer', '#forkliftFormContainer', '#supportFormContainer', '#f9004FormContainer'];
 
     const cleanupCommonSyncAborts = () => {

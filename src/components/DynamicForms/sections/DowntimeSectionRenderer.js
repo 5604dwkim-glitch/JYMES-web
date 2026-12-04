@@ -12,15 +12,19 @@ import { applyF5011DowntimeSection } from '../forms/f5011/downtimeSection.js';
 import { applyF5012DowntimeSection } from '../forms/f5012/downtimeSection.js';
 import { applyF5013DowntimeSection } from '../forms/f5013/downtimeSection.js';
 import { applyF5014DowntimeSection } from '../forms/f5014/downtimeSection.js';
+import { syncNotesOnlyCard } from './notesOnlyCard.js';
 
 /**
  * 비가동 시간 섹션 업데이트
  * ctx: { container, processValue, existingData, getCurrentFormCode }
  */
 export function updateDowntimeSection(ctx) {
+  const notesBefore = ctx?.container?.querySelector('#notesInput')?.value || '';
   updateDowntimeSectionCore(ctx);
   const downtimeCard = ctx?.container?.querySelector('#downtimeCard');
   if (downtimeCard) applyUnifiedFormColors(downtimeCard);
+  // 비가동 카드가 숨겨지는 양식에서도 작업 특이사항 입력란을 제일 아래에 노출
+  syncNotesOnlyCard(ctx?.container, notesBefore);
 }
 
 function clearHiddenDowntimeInputs(container) {

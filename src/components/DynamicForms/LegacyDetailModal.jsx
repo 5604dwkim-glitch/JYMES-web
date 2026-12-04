@@ -8,6 +8,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useI18n } from '../../contexts/I18nContext';
 import { i18n } from '../../constants/translations';
 
+// 작업 특이사항 등 자유 입력 텍스트를 상세조회 HTML 에 안전하게 삽입하기 위한 이스케이프
+const escapeNoteText = (str) =>
+  String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
 export function printIsolatedReport(element, title = '공정작업일보') {
   if (!element) return;
   
@@ -451,6 +458,11 @@ export default function LegacyDetailModal({ report, onClose, onApprove }) {
               </div>
             </div>
 
+            <div style="margin-bottom: 14px;">
+              <div style="font-size: 13px; font-weight: 800; margin-bottom: 4px;">3. 작업 특이사항</div>
+              <div style="border: 1px solid #000; padding: 10px; min-height: 60px; font-size: 12px; white-space: pre-wrap;">${escapeNoteText(r.specialNotes) || '입력된 내용 없음'}</div>
+            </div>
+
 
           </div>
         `;
@@ -539,6 +551,11 @@ export default function LegacyDetailModal({ report, onClose, onApprove }) {
             <div style="margin-bottom: 14px;">
               <div style="font-size: 13px; font-weight: 800; margin-bottom: 4px;">2. 금일 주요 작업 내용</div>
               <div style="border: 1px solid #000; padding: 10px; min-height: 100px; font-size: 12px; white-space: pre-wrap;">${r.workDetails || '입력된 내용 없음'}</div>
+            </div>
+
+            <div style="margin-bottom: 14px;">
+              <div style="font-size: 13px; font-weight: 800; margin-bottom: 4px;">3. 작업 특이사항</div>
+              <div style="border: 1px solid #000; padding: 10px; min-height: 60px; font-size: 12px; white-space: pre-wrap;">${escapeNoteText(r.specialNotes) || '입력된 내용 없음'}</div>
             </div>
 
             

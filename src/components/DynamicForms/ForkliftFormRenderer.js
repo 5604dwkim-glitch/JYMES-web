@@ -122,6 +122,12 @@ export function renderForkliftPaperForm(container, existingData, loggedInWorkerN
         <textarea id="forkWorkDetails" class="form-control" style="width: 100%; height: 120px; padding: 12px; resize: none; font-size: 13px;" placeholder="작업 장소, 주요 이동 품목 및 특이사항을 간단히 적어주세요.">${workDetails}</textarea>
       </div>
 
+      <!-- 3. 작업 특이사항 -->
+      <div style="margin-bottom: 20px;">
+        <h3 style="font-size: 14px; font-weight: 800; color: #000; margin-bottom: 8px;">3. 작업 특이사항</h3>
+        <textarea id="f9002_specialNotes" class="form-control" style="width: 100%; height: 90px; padding: 12px; resize: vertical; font-size: 13px;" placeholder="작업 특이사항 입력">${String(existingData?.specialNotes ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
+      </div>
+
       <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #000; padding-top: 12px; margin-bottom: 12px;">
 
       </div>
@@ -221,6 +227,7 @@ export function renderForkliftPaperForm(container, existingData, loggedInWorkerN
         formCode: 9002,
         forkliftChecks: checks,
         workDetails: workDetailsText,
+        specialNotes: container.querySelector('#f9002_specialNotes')?.value || '',
         status: targetStatus,
         notes: targetStatus === '임시저장' 
           ? `[지게차작업] ${currentWorkerName} 중간 저장 (${workHours}).`

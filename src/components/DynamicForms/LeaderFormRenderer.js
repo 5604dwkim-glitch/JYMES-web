@@ -204,6 +204,12 @@ export function renderLeaderPaperForm(container, existingData, loggedInWorkerNam
         </div>
       </div>
 
+      <!-- 3. 작업 특이사항 (모든 일보 공통 입력란) -->
+      <div style="margin-bottom: 20px;">
+        <h3 style="font-size: 14px; font-weight: 800; color: #000; margin-bottom: 8px;">작업 특이사항</h3>
+        <textarea id="f9001_specialNotes" class="form-control" style="width: 100%; height: 90px; padding: 12px; resize: vertical; font-size: 13px;" placeholder="작업 특이사항 입력">${String(existingData?.specialNotes ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
+      </div>
+
       <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #000; padding-top: 12px; margin-bottom: 12px;">
 
       </div>
@@ -383,6 +389,7 @@ export function renderLeaderPaperForm(container, existingData, loggedInWorkerNam
         leaderFormItems,
         attendanceData,
         status: targetStatus,
+        specialNotes: container.querySelector('#f9001_specialNotes')?.value || '',
         notes: targetStatus === '임시저장' 
           ? `[작업일보(반장)] 장수미 반장 중간 저장 (${workHours}).`
           : `[작업일보(반장)] 장수미 반장 작성 완료 (${workHours}).`
